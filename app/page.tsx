@@ -4,9 +4,11 @@ import { useSyncStatus } from './use-sync';
 import type { CheckRow, Indicator } from '@/lib/check';
 import { MONTHS, OFFICE_NAMES, OFFICE_TABS } from '@/lib/text';
 import { api, fmt, who } from '@/lib/client';
-import { AlertTriangle, CheckCircle2, Download, Lightbulb, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Lightbulb, LoaderCircle, Upload } from 'lucide-react';
 import { allowedTabs, useMe } from './nav';
 import { Toast, badgeClass } from './ui';
+import Unreadable from './unreadable';
+import { CheckSkeleton } from './skeleton';
 
 const PROBLEMS = ['No MOV', 'Code unknown', 'Misplaced', 'No folder yet'];
 const CHIPS = ['No MOV', 'Code unknown', 'Misplaced', 'No folder yet', 'Complete', 'Manual link', 'Ignored'];
@@ -31,13 +33,23 @@ export default function CheckPage() {
   const [toast, setToast] = useState('');
 
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(''), 2500); };
+
+  // The skeleton shows only until the picked month arrives. Reloading the same month
+  // (after a save or a Drive update) keeps the rows on screen, so nothing typed is lost.
+  const period = `${year}-${month}`;
+  const [shownPeriod, setShownPeriod] = useState('');
+  const loading = shownPeriod !== period;
+  const wanted = useRef(period);
+
   const load = useCallback(async () => {
-    setBusy(true);
-    try { setData(await api(`/api/check?year=${year}&month=${month}`)); }
-    catch (e) { setData({ period: null, lastRun: null, indicators: [], rows: [], counts: {}, error: (e as Error).message }); }
-    setBusy(false);
+    const key = `${year}-${month}`;
+    let next: CheckData;
+    try { next = await api(`/api/check?year=${year}&month=${month}`); }
+    catch (e) { next = { period: null, lastRun: null, indicators: [], rows: [], counts: {}, error: (e as Error).message }; }
+    if (key !== wanted.current) return;   // an older month answered late: ignore it
+    setData(next); setShownPeriod(key);
   }, [year, month]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { wanted.current = `${year}-${month}`; load(); }, [load, year, month]);
 
   // live n8n status; reload the check when a run finishes
   const sync = useSyncStatus(st => {
@@ -51,12 +63,12 @@ export default function CheckPage() {
     if (running) return flash('Upload is paused while the Drive index updates');
     const m = MONTHS.findIndex(n => new RegExp(n, 'i').test(f.name));
     const useMonth = m >= 0 ? m + 1 : month;
-    if (m >= 0 && useMonth !== month) setMonth(useMonth);
     setBusy(true);
     try {
       const r = await api('/api/report', 'POST', { year, month: useMonth, fileName: f.name, csv: await f.text(), by: who() });
       flash(`${r.rows} rows with an accomplishment saved for ${MONTHS[useMonth - 1]}` + (r.fileSaved === false ? ' (the file copy could not be stored)' : ''));
-      if (useMonth === month) await load();
+      // switch months only after the report is saved, so the new month loads with it
+      if (useMonth === month) await load(); else setMonth(useMonth);
     } catch (e) { flash((e as Error).message); }
     setBusy(false);
   }
@@ -90,27 +102,29 @@ export default function CheckPage() {
 
   return (
     <>
-      <h1 className="mb-4 text-[28px] font-semibold tracking-tight">MOV check</h1>
-
-      <div className="card flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <select className="field !h-8 !text-[13px]" aria-label="Month" value={month} onChange={e => setMonth(+e.target.value)}>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
-          <select className="field !h-8 !text-[13px]" aria-label="Year" value={year} onChange={e => setYear(+e.target.value)}>{[2026, 2027].map(y => <option key={y}>{y}</option>)}</select>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h1 className="text-[22px] font-semibold tracking-tight">MOV check</h1>
+        {busy && <p role="status" className="inline-flex items-center gap-1.5 text-xs text-mute"><LoaderCircle className="size-3.5 animate-spin" />Uploading…</p>}
+        <div className="ml-auto flex items-center gap-2">
+          <select className="field !h-8 !text-[13px]" aria-label="Month" value={month} disabled={busy} onChange={e => setMonth(+e.target.value)}>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
+          <select className="field !h-8 !text-[13px]" aria-label="Year" value={year} disabled={busy} onChange={e => setYear(+e.target.value)}>{[2026, 2027].map(y => <option key={y}>{y}</option>)}</select>
         </div>
-        <span className="hidden h-6 w-px bg-line sm:block" aria-hidden />
+      </div>
+
+      <div className="card flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           {admin && <label title={running ? 'Paused while the Drive index updates' : undefined}
-            className={`btn btn-sm btn-primary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${busy || running ? 'pointer-events-none opacity-40' : ''}`}>
+            className={`btn btn-sm btn-primary shrink-0 cursor-pointer whitespace-nowrap has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${busy || loading || running ? 'pointer-events-none opacity-40' : ''}`}>
             <Upload className="size-3.5" />Upload report (CSV)
-            <input className="sr-only" type="file" accept=".csv" disabled={busy || running} onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} />
+            <input className="sr-only" type="file" accept=".csv" disabled={busy || loading || running} onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} />
           </label>}
-          <p className="min-w-0 truncate text-xs text-mute" title={data?.period?.file_name || undefined}>
-            {running ? 'Upload is paused until the Drive index finishes'
-              : data?.period ? `${data.period.row_count} rows · ${data.period.file_name || 'upload'} · ${fmt(data.period.imported_at)}${data.period.uploaded_by ? ' · ' + data.period.uploaded_by : ''}` : 'No report uploaded for this month'}
-          </p>
-          {admin && data?.period && <a className="text-xs" href={`/api/report?year=${year}&month=${month}`}>Download</a>}
+          {loading ? <span aria-hidden className="h-3 w-56 max-w-full animate-pulse rounded-md bg-ink/10 motion-reduce:animate-none" />
+            : <p className="min-w-0 truncate text-xs text-mute" title={data?.period?.file_name || undefined}>
+              {running ? 'Upload is paused until the Drive index finishes'
+                : data?.period ? `${data.period.row_count} rows · ${data.period.file_name || 'upload'} · ${fmt(data.period.imported_at)}${data.period.uploaded_by ? ' · ' + data.period.uploaded_by : ''}` : 'No report uploaded for this month'}
+            </p>}
+          {admin && !loading && data?.period && <a className="text-xs" href={`/api/report?year=${year}&month=${month}`}>Download</a>}
         </div>
-        <span className="hidden h-6 w-px bg-line sm:block" aria-hidden />
         {running
           ? <p role="status" className="inline-flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent">
               <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60 motion-reduce:animate-none" /><span className="relative inline-flex size-2 rounded-full bg-accent" /></span>
@@ -119,18 +133,17 @@ export default function CheckPage() {
           : lastRun
             ? <div className="flex flex-wrap items-center gap-2">
                 <p className="inline-flex items-center gap-1.5 text-xs text-mute"><i className="size-2 rounded-full bg-ok" aria-hidden />Drive index · {lastRun.cag_files.toLocaleString()} files · {fmt(lastRun.finished_at)}</p>
-                {lastRun.unparsed_files > 0 && <span className="badge badge-warn" role="status" title="These Drive file names could not be read, so they are not counted. Rename them in Drive; the next run picks them up.">
-                  <AlertTriangle className="mr-1 size-3" />{lastRun.unparsed_files} unreadable</span>}
+                {lastRun.unparsed_files > 0 && <Unreadable count={lastRun.unparsed_files} />}
               </div>
-            : <p className="inline-flex items-center gap-1.5 text-xs text-bad"><i className="size-2 rounded-full bg-bad" aria-hidden />Drive index not run yet</p>}
+            : !loading && <p className="inline-flex items-center gap-1.5 text-xs text-bad"><i className="size-2 rounded-full bg-bad" aria-hidden />Drive index not run yet</p>}
       </div>
 
-      {data?.error && <p className="mt-4 rounded-xl bg-bad-bg px-4 py-2.5 text-[13px] text-bad">{data.error}</p>}
-      {busy && <p className="mt-3 text-xs text-mute" aria-live="polite">Loading…</p>}
+      {loading ? <CheckSkeleton /> : <>
+      {data?.error && <p role="alert" className="mt-3 rounded-xl bg-bad-bg px-4 py-2.5 text-[13px] text-bad">{data.error}</p>}
 
       {!!data?.rows.length && <>
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="seg" role="group" aria-label="Office">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="seg max-w-full overflow-x-auto" role="group" aria-label="Office">
             {tabs.map(t => <button key={t.code} className="seg-item !h-7 !px-3 !text-xs" aria-pressed={office === t.code} onClick={() => setOffice(t.code)}>
               {t.label}{tabToCheck[t.code] ? <span className="rounded-full bg-bad px-1.5 text-[10px] font-semibold leading-4 text-white">{tabToCheck[t.code]}</span> : null}</button>)}
           </div>
@@ -139,17 +152,18 @@ export default function CheckPage() {
             {admin && <button className="btn btn-sm" onClick={() => downloadCsv(false)} title="Download all offices (CSV)"><Download className="size-3.5" />All offices</button>}
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by status">
+        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Filter by status">
           <button className="chip !h-7 !px-3 !text-xs" aria-pressed={filter === 'problem'} onClick={() => setFilter('problem')}>To check ({toCheck})</button>
-          {CHIPS.map(k => <button key={k} className="chip !h-7 !px-3 !text-xs" aria-pressed={filter === k} onClick={() => setFilter(k)}>{k} ({counts[k] || 0})</button>)}
+          {CHIPS.map(k => <button key={k} className={'chip !h-7 !px-3 !text-xs' + (!counts[k] && filter !== k ? ' opacity-50' : '')} aria-pressed={filter === k} onClick={() => setFilter(k)}>{k} ({counts[k] || 0})</button>)}
         </div>
         <datalist id="inds">{data.indicators.map(i => <option key={i.code} value={i.code}>{i.name}</option>)}</datalist>
-        {list.length ? <div className="card mt-3 overflow-x-auto"><table className="w-full min-w-[820px] border-collapse text-[13px] [&_.th]:py-2 [&_.td]:py-2.5 [&_tbody_tr:last-child_td]:border-b-0">
+        {list.length ? <div className="card mt-3 overflow-x-auto"><table className="w-full min-w-[820px] border-collapse text-[13px] [&_.th]:py-1.5 [&_.td]:py-2 [&_.td]:align-top [&_tbody_tr:last-child_td]:border-b-0">
           <thead><tr><th className="th">Indicator</th><th className="th">Office</th><th className="th">Accom.</th><th className="th">Status</th><th className="th">Remarks and MOV link</th></tr></thead>
           <tbody>{list.map(r => <Row key={r.id + r.office_code} r={r} year={year} month={month} onSaved={(m) => { flash(m); load(); }} />)}</tbody>
-        </table></div> : <div className="card mt-3 px-6 py-10 text-center text-[13px] text-mute">Nothing in this list for {tabLabel}.</div>}
+        </table></div> : <div className="card mt-3 flex flex-col items-center gap-2 px-6 py-10 text-center text-[13px] text-mute"><CheckCircle2 className="size-6 text-ok" />Nothing in this list for {tabLabel}.</div>}
       </>}
-      {data && !data.rows.length && !data.error && data.period && <div className="card mt-5 px-6 py-10 text-center text-[13px] text-mute">No rows to check for this month.</div>}
+      {data && !data.rows.length && !data.error && data.period && <div className="card mt-4 px-6 py-10 text-center text-[13px] text-mute">No rows to check for this month.</div>}
+      </>}
       {toast && <Toast>{toast}</Toast>}
     </>
   );
@@ -225,8 +239,8 @@ function Row({ r, year, month, onSaved }: { r: CheckRow; year: number; month: nu
           await api(`/api/alias?key=${encodeURIComponent(r.row_key)}`, 'DELETE'); onSaved('Forgotten — the row is checked again'); }}>Undo</button></div>}
       </td>
       <td className="td min-w-[280px]">
-        <input className="field !h-8 w-full !text-[13px]" value={remarks} onChange={e => setRemarks(e.target.value)} placeholder="Remarks" />
-        <input className="field mt-1.5 !h-8 w-full !text-[13px] aria-invalid:!border-bad aria-invalid:!outline-bad/30" value={link} onChange={e => { setLink(e.target.value); setInfo(null); }} aria-invalid={touched && linkBad} onBlur={e => checkLink(e.target.value)} placeholder="Paste Drive link" />
+        <input className="field !h-7 w-full !text-xs" aria-label="Remarks" value={remarks} onChange={e => setRemarks(e.target.value)} placeholder="Remarks" />
+        <input className="field mt-1 !h-7 w-full !text-xs aria-invalid:!border-bad aria-invalid:!outline-bad/30" value={link} onChange={e => { setLink(e.target.value); setInfo(null); }} aria-invalid={touched && linkBad} onBlur={e => checkLink(e.target.value)} placeholder="Paste Drive link" aria-label="Drive link" />
         <div className="mt-1.5 text-xs text-mute empty:hidden">
           {touched && linkBad && <p className="flex items-start gap-1 text-bad"><AlertTriangle className="mt-px size-3.5 shrink-0" />Not a Google Drive file link. Paste the file’s share link (drive.google.com/file/d/…).</p>}
           {info?.error && <p className="text-bad">{info.error}</p>}
@@ -237,11 +251,12 @@ function Row({ r, year, month, onSaved }: { r: CheckRow; year: number; month: nu
             {!!info.warnings?.length && <><br /><span className="text-bad">Check: {info.warnings.join('; ')}</span></>}
           </p>}
         </div>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {/* buttons appear only when there is something to save or remove */}
+        {(link || remarks || r.link) && <div className="mt-1.5 flex flex-wrap gap-1.5">
           <button className="btn btn-sm btn-primary" disabled={(!link && !remarks) || linkBad} title={linkBad ? 'Fix the Drive link first' : undefined} onClick={() => saveLink(info?.code)}>
             {info?.code && info.code !== r.code ? `Save and remember ${info.code}` : 'Save'}</button>
           {r.link && <button className="btn btn-sm" onClick={removeLink}>Remove saved link</button>}
-        </div>
+        </div>}
         {r.link && <p className="mt-1.5 text-xs text-mute">Saved{r.link.saved_by ? ' by ' + r.link.saved_by : ''} · {fmt(r.link.saved_at)}</p>}
       </td>
     </tr>

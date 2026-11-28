@@ -6,6 +6,7 @@ import type { Tabulation } from '@/lib/tabulation';
 import { MONTHS, OFFICE_TABS } from '@/lib/text';
 import { api } from '@/lib/client';
 import { Toast } from '../ui';
+import { TabulationSkeleton } from '../skeleton';
 import { allowedTabs, useMe } from '../nav';
 
 const f = (n: number | null | undefined) => n == null ? '' : n.toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -21,14 +22,14 @@ function total(vals: (number | null | undefined)[]): { value: number | null; con
   return { value: Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100, continuing: false };
 }
 
-const TH = 'sticky top-0 z-[1] border-b border-r border-line bg-subtle px-3 py-2 text-center text-xs font-semibold whitespace-nowrap';
-const TD = 'border-b border-r border-line px-3 py-1.5 whitespace-nowrap';
+const TH = 'sticky top-0 z-[1] h-9 border-b border-r border-line bg-subtle px-2 py-1.5 text-center text-xs font-semibold whitespace-nowrap';
+const TD = 'border-b border-r border-line px-2 py-1 whitespace-nowrap';
 const GL = ' border-l border-l-line-strong'; // first column of each month group
 const HOVER = ' group-hover/row:bg-subtle';      // row highlight under the pointer
 
 // Fixed widths (px): TARGET, ACCOMPLISH and MOV are all the same width. A long MOV file name
 // wraps to two lines at most (the rest is cut with "…") and shows in full when you hover it.
-const W = { ind: 300, col: 108 };
+const W = { ind: 280, col: 96 };
 const TABLE_W = W.ind + 13 * 3 * W.col;   // 12 months + TOTAL, 3 columns each
 
 /**
@@ -92,18 +93,22 @@ export default function TabulationPage() {
   const programName = (id: number) => data?.programs.find(p => p.id === id)?.name || '';
   const thisMonth = year === new Date().getFullYear() ? new Date().getMonth() : -1;
   const officeLabel = OFFICE_TABS.find(t => t.code === office)?.label || office;
+  const loading = busy || (!data && !err);   // first load, or another year was picked
 
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="text-[28px] font-semibold tracking-tight">Tabulation</h1>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="text-[22px] font-semibold tracking-tight">Tabulation</h1>
         {running && <p role="status" className="inline-flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent">
           <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60 motion-reduce:animate-none" /><span className="relative inline-flex size-2 rounded-full bg-accent" /></span>
           n8n is running · table updates when it finishes</p>}
         {!!data?.unknownRows && <a href="/" className="badge badge-warn no-underline hover:no-underline" title="Set the code for these rows in MOV check">{data.unknownRows} rows need a code</a>}
+        <div className="seg ml-auto max-w-full overflow-x-auto" role="group" aria-label="Office">
+          {tabs.map(t => <button key={t.code} className="seg-item !h-7 !px-3 !text-xs" aria-pressed={office === t.code} onClick={() => setOffice(t.code)}>{t.label}</button>)}
+        </div>
       </div>
 
-      {err && <p className="mb-3 rounded-xl bg-bad-bg px-4 py-2.5 text-[13px] text-bad">{err}</p>}
+      {err && <p role="alert" className="mb-3 rounded-xl bg-bad-bg px-4 py-2.5 text-[13px] text-bad">{err}</p>}
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-72">
@@ -115,21 +120,18 @@ export default function TabulationPage() {
             ? <button type="button" onClick={() => { setSearch(''); searchRef.current?.focus(); }} aria-label="Clear search" className="absolute right-2 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-full text-mute hover:bg-subtle hover:text-ink"><X className="size-3.5" /></button>
             : <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-line px-1.5 text-[11px] text-mute">/</kbd>}
         </div>
-        <select className="field !h-8 min-w-56 max-w-xs flex-1 !text-[13px] sm:flex-none" aria-label="Program" value={program} onChange={e => setProgram(+e.target.value)} disabled={!data || !!words.length}
+        <select className="field !h-8 min-w-0 flex-1 !text-[13px] sm:max-w-sm" aria-label="Program" value={program} onChange={e => setProgram(+e.target.value)} disabled={!data || !!words.length}
           title={words.length ? 'Searching all programs' : undefined}>
           {(data?.programs || []).map(p => <option key={p.id} value={p.id}>{p.id}. {p.name}</option>)}
         </select>
         <select className="field !h-8 !text-[13px]" aria-label="Year" value={year} onChange={e => setYear(+e.target.value)}>{[2026, 2027].map(y => <option key={y}>{y}</option>)}</select>
-        <div className="seg ml-auto" role="group" aria-label="Office">
-          {tabs.map(t => <button key={t.code} className="seg-item !h-7 !px-3 !text-xs" aria-pressed={office === t.code} onClick={() => setOffice(t.code)}>{t.label}</button>)}
-        </div>
       </div>
-      {!!words.length && data && <p className="mb-3 text-xs text-mute" aria-live="polite">{rows.length} {rows.length === 1 ? 'indicator' : 'indicators'} found in all programs</p>}
+      {!!words.length && !loading && data && <p className="mb-2 text-xs text-mute" aria-live="polite">{rows.length} {rows.length === 1 ? 'indicator' : 'indicators'} found in all programs</p>}
 
-      {busy && <p className="mb-3 text-xs text-mute" aria-live="polite">Loading…</p>}
+      {loading && <TabulationSkeleton />}
 
-      {data && <>
-        <div className="card max-h-[calc(100dvh-13.5rem)] min-h-64 overflow-auto">
+      {!loading && data && <>
+        <div className="card min-h-40 overflow-auto">
           {rows.length ? <table className="table-fixed border-separate border-spacing-0 text-[13px] tabular-nums" style={{ width: TABLE_W }}>
             <colgroup>
               <col style={{ width: W.ind }} />
@@ -139,8 +141,8 @@ export default function TabulationPage() {
               <tr><th rowSpan={2} className={TH + ' sticky left-0 z-[3] text-left'}>Indicator — {officeLabel}</th>
                 {MONTHS.map((m, k) => <th key={m} colSpan={3} className={TH + GL + (k === thisMonth ? ' !text-accent' : '')}>{m.toUpperCase()}</th>)}
                 <th colSpan={3} className={TH + GL}>TOTAL</th></tr>
-              <tr>{MONTHS.map(m => <Fragment key={m}><th className={TH + ' !top-[37px] font-medium text-mute' + GL}>TARGET</th><th className={TH + ' !top-[37px] font-medium text-mute'}>ACCOMPLISH</th><th className={TH + ' !top-[37px] font-medium text-mute'}>MOV</th></Fragment>)}
-                <th className={TH + ' !top-[37px] font-medium text-mute' + GL}>TARGET</th><th className={TH + ' !top-[37px] font-medium text-mute'}>ACCOMPLISH</th><th className={TH + ' !top-[37px] font-medium text-mute'}>MOV (files)</th></tr>
+              <tr>{MONTHS.map(m => <Fragment key={m}><th className={TH + ' !top-9 font-medium text-mute' + GL}>TARGET</th><th className={TH + ' !top-9 font-medium text-mute'}>ACCOMPLISH</th><th className={TH + ' !top-9 font-medium text-mute'}>MOV</th></Fragment>)}
+                <th className={TH + ' !top-9 font-medium text-mute' + GL}>TARGET</th><th className={TH + ' !top-9 font-medium text-mute'}>ACCOMPLISH</th><th className={TH + ' !top-9 font-medium text-mute'}>MOV (files)</th></tr>
             </thead>
             <tbody>{rows.map(i => {
               const cs = MONTHS.map((_, k) => data.cells[`${i.code}|${office}|${k + 1}`]);
@@ -181,9 +183,9 @@ export default function TabulationPage() {
           </table> : <p className="px-6 py-14 text-center text-[13px] text-mute">{words.length ? <>No indicator matches “{search}”.</> : 'No indicator folders found for this program. Run the n8n “MOV Drive Indexer”.'}</p>}
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-mute">
-          <span className="inline-flex items-center gap-1.5"><i className="size-3 rounded bg-bad-bg ring-1 ring-bad/30" />No MOV file yet</span>
-          <span className="inline-flex items-center gap-1.5"><i className="size-3 rounded bg-warn-bg ring-1 ring-warn/30" />Differs from target</span>
+        <div className="mt-2 flex shrink-0 flex-wrap gap-x-4 gap-y-1 px-1 text-[11px] text-mute">
+          <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-full bg-bad-bg ring-1 ring-bad/30" />No MOV file yet</span>
+          <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-full bg-warn-bg ring-1 ring-warn/30" />Differs from target</span>
           <span>↻ counted once</span>
           <span>⚠ wrong folder</span>
           <span>Hover a long MOV name to see all of it</span>
