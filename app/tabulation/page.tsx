@@ -29,8 +29,8 @@ const HOVER = ' group-hover/row:bg-subtle';      // row highlight under the poin
 
 // Fixed widths (px): TARGET, ACCOMPLISH and MOV are all the same width. A long MOV file name
 // wraps to two lines at most (the rest is cut with "…") and shows in full when you hover it.
-const W = { ind: 280, col: 96 };
-const TABLE_W = W.ind + 13 * 3 * W.col;   // 12 months + TOTAL, 3 columns each
+const W = { col: 96 };   // the Indicator column width is --ind on the table
+const MONTHS_W = 13 * 3 * W.col;          // 12 months + TOTAL, 3 columns each
 
 /**
  * An indicator as the page uses it. `folder_id` is the Google Drive ID of the code folder
@@ -131,14 +131,14 @@ export default function TabulationPage() {
       {loading && <TabulationSkeleton />}
 
       {!loading && data && <>
-        <div className="card min-h-40 overflow-auto">
-          {rows.length ? <table className="table-fixed border-separate border-spacing-0 text-[13px] tabular-nums" style={{ width: TABLE_W }}>
+        <div className="card max-h-[75dvh] min-h-40 overflow-auto lg:max-h-none">
+          {rows.length ? <table className="table-fixed border-separate border-spacing-0 text-[13px] tabular-nums [--ind:180px] md:[--ind:280px]" style={{ width: `calc(var(--ind) + ${MONTHS_W}px)` }}>
             <colgroup>
-              <col style={{ width: W.ind }} />
+              <col style={{ width: 'var(--ind)' }} />
               {Array.from({ length: 13 * 3 }, (_, n) => <col key={n} style={{ width: W.col }} />)}
             </colgroup>
             <thead>
-              <tr><th rowSpan={2} className={TH + ' sticky left-0 z-[3] text-left'}>Indicator — {officeLabel}</th>
+              <tr><th rowSpan={2} className={TH + ' text-left md:left-0 md:z-[3]'}>Indicator — {officeLabel}</th>
                 {MONTHS.map((m, k) => <th key={m} colSpan={3} className={TH + GL + (k === thisMonth ? ' !text-accent' : '')}>{m.toUpperCase()}</th>)}
                 <th colSpan={3} className={TH + GL}>TOTAL</th></tr>
               <tr>{MONTHS.map(m => <Fragment key={m}><th className={TH + ' !top-9 font-medium text-mute' + GL}>TARGET</th><th className={TH + ' !top-9 font-medium text-mute'}>ACCOMPLISH</th><th className={TH + ' !top-9 font-medium text-mute'}>MOV</th></Fragment>)}
@@ -154,7 +154,7 @@ export default function TabulationPage() {
                 <Hl text={i.name} words={words} />
               </>;
               return <tr key={i.code} className="group/row">
-                <td className={TD + ' sticky left-0 z-[1] bg-surface !whitespace-normal font-medium' + HOVER}>
+                <td className={TD + ' bg-surface !whitespace-normal font-medium md:sticky md:left-0 md:z-[1]' + HOVER}>
                   {i.folder_id
                     ? <a href={`https://drive.google.com/drive/folders/${encodeURIComponent(i.folder_id)}`} target="_blank" rel="noopener noreferrer"
                         title={`Open the ${i.code} folder in Drive`}

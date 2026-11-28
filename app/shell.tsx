@@ -76,7 +76,7 @@ function ShellSkeleton() {
           <Sk className="size-8" /><Sk className="h-3.5 w-28" />
         </header>
         <main className="min-w-0 flex-1 overflow-hidden">
-          <div className={`mx-auto w-full px-3 sm:px-6 ${fill ? 'flex h-full max-w-none flex-col pb-3 pt-4' : 'max-w-[1280px] pb-12 pt-4 lg:pt-6'}`}><PageSkeleton path={path} /></div>
+          <div className={`mx-auto w-full px-3 sm:px-6 ${fill ? 'max-w-none pb-3 pt-4 lg:flex lg:h-full lg:flex-col' : 'max-w-[1280px] pb-12 pt-4 lg:pt-6'}`}><PageSkeleton path={path} /></div>
         </main>
       </div>
     </div>
@@ -214,9 +214,9 @@ function Frame({ me, children }: { me: Me; children: React.ReactNode }) {
           </button>
           <span className="text-[15px] font-semibold tracking-tight">{current?.label ?? 'MOV Monitor'}</span>
         </header>
-        {/* Tabulation fills the screen so only its table scrolls; other pages scroll normally */}
-        <main className={`min-w-0 flex-1 print:overflow-visible ${fill ? 'overflow-hidden' : 'overflow-y-auto'}`}>
-          <div className={`mx-auto w-full px-3 sm:px-6 ${fill ? 'flex h-full max-w-none flex-col pb-3 pt-4' : 'max-w-[1280px] pb-12 pt-4 lg:pt-6'}`}>{children}</div>
+        {/* On desktop, Tabulation fills the screen so only its table scrolls. On phones every page scrolls normally */}
+        <main className={`min-w-0 flex-1 overflow-y-auto print:overflow-visible ${fill ? 'lg:overflow-hidden' : ''}`}>
+          <div className={`mx-auto w-full px-3 sm:px-6 ${fill ? 'max-w-none pb-3 pt-4 lg:flex lg:h-full lg:flex-col' : 'max-w-[1280px] pb-12 pt-4 lg:pt-6'}`}>{children}</div>
         </main>
       </div>
     </div>
