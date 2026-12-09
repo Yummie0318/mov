@@ -89,6 +89,9 @@ export default function CheckPage() {
   const toCheck = PROBLEMS.reduce((a, k) => a + (counts[k] || 0), 0);
   const tabLabel = OFFICE_TABS.find(t => t.code === office)?.label || office;
 
+  // Drive folder of each indicator code, so the code badge can link to it
+  const folderOf = useMemo(() => new Map((data?.indicators || []).map(i => [i.code, i.folder_id ?? null])), [data]);
+
   function downloadCsv(onlyThisOffice: boolean) {
     const qt = (s: unknown) => '"' + String(s ?? '').replace(/"/g, '""') + '"';
     const L = ['Indicator,Code,Office,Accomplishment,Status,Remarks,Link,Files found'];
@@ -96,7 +99,7 @@ export default function CheckPage() {
       r.text, r.code || '', OFFICE_NAMES[r.office_code], r.accom, r.status, r.link?.remarks || '', r.link?.drive_link || '',
       r.files.map(f => f.file_name + (f.folder_path ? ' [' + f.folder_path + ']' : '')).join(' | ')].map(qt).join(',')));
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(['﻿' + L.join('\n')], { type: 'text/csv' }));
+    a.href = URL.createObjectURL(new Blob(['\uFEFF' + L.join('\n')], { type: 'text/csv' }));
     a.download = `MOV_check_${onlyThisOffice ? tabLabel.replace(/\s+/g, '_') + '_' : ''}${MONTHS[month - 1]}_${year}.csv`; a.click();
   }
 
@@ -159,7 +162,7 @@ export default function CheckPage() {
         <datalist id="inds">{data.indicators.map(i => <option key={i.code} value={i.code}>{i.name}</option>)}</datalist>
         {list.length ? <div className="card mt-3 overflow-x-auto"><table className="w-full min-w-[820px] border-collapse text-[13px] [&_.th]:py-1.5 [&_.td]:py-2 [&_.td]:align-top [&_tbody_tr:last-child_td]:border-b-0">
           <thead><tr><th className="th">Indicator</th><th className="th">Office</th><th className="th">Accom.</th><th className="th">Status</th><th className="th">Remarks and MOV link</th></tr></thead>
-          <tbody>{list.map(r => <Row key={r.id + r.office_code} r={r} year={year} month={month} onSaved={(m) => { flash(m); load(); }} />)}</tbody>
+          <tbody>{list.map(r => <Row key={r.id + r.office_code} r={r} year={year} month={month} folderId={r.code ? folderOf.get(r.code) ?? null : null} onSaved={(m) => { flash(m); load(); }} />)}</tbody>
         </table></div> : <div className="card mt-3 flex flex-col items-center gap-2 px-6 py-10 text-center text-[13px] text-mute"><CheckCircle2 className="size-6 text-ok" />Nothing in this list for {tabLabel}.</div>}
       </>}
       {data && !data.rows.length && !data.error && data.period && <div className="card mt-4 px-6 py-10 text-center text-[13px] text-mute">No rows to check for this month.</div>}
@@ -178,7 +181,7 @@ function driveId(v: string): string | null {
   return id && /^[\w-]{20,}$/.test(id) ? id : null;
 }
 
-function Row({ r, year, month, onSaved }: { r: CheckRow; year: number; month: number; onSaved: (m: string) => void }) {
+function Row({ r, year, month, folderId, onSaved }: { r: CheckRow; year: number; month: number; folderId: string | null; onSaved: (m: string) => void }) {
   const [code, setCode] = useState('');
   const [link, setLink] = useState(r.link?.drive_link || '');
   const [remarks, setRemarks] = useState(r.link?.remarks || '');
@@ -186,6 +189,7 @@ function Row({ r, year, month, onSaved }: { r: CheckRow; year: number; month: nu
   const [err, setErr] = useState('');
   const [touched, setTouched] = useState(false);
   const linkBad = !!link.trim() && !driveId(link);   // something is typed but it is not a Drive file link
+  const folderUrl = folderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(folderId)}` : null;
 
   async function remember(action: 'code' | 'no_folder' | 'ignore', c?: string) {
     setErr('');
@@ -214,7 +218,10 @@ function Row({ r, year, month, onSaved }: { r: CheckRow; year: number; month: nu
     <tr>
       <td className="td max-w-[420px]">
         <div className="font-medium leading-snug">
-          {r.code ? <span className="mr-1.5 rounded-md bg-subtle px-1.5 py-0.5 text-xs font-semibold" title={r.code_source === 'sheet' ? 'From the filename typed in the sheet' : 'Remembered'}>{r.code}</span> : null}
+          {r.code ? (folderUrl
+            ? <a href={folderUrl} target="_blank" rel="noopener noreferrer" title={`Open the ${r.code} folder in Drive`}
+                className="mr-1.5 rounded-md bg-subtle px-1.5 py-0.5 text-xs font-semibold text-inherit no-underline hover:bg-accent-soft hover:text-accent">{r.code}</a>
+            : <span className="mr-1.5 rounded-md bg-subtle px-1.5 py-0.5 text-xs font-semibold" title={r.code_source === 'sheet' ? 'From the filename typed in the sheet' : 'Remembered'}>{r.code}</span>) : null}
           {r.text || '(no wording)'}
         </div>
         {r.ctx && r.ctx !== r.text && <p className="mt-0.5 text-xs text-mute">{r.ctx}</p>}
