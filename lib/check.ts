@@ -9,7 +9,8 @@ export type DriveFile = {
   folder_code: string | null; file_code: string | null; office_code: string | null;
   report_year: number; report_month: number; remarks_qty: string | null;
 };
-export type Indicator = { code: string; name: string };
+// folder_id = Google Drive ID of the indicator's code folder (indicators.drive_folder_id), used for the clickable code badge
+export type Indicator = { code: string; name: string; folder_id?: string | null };
 export type CheckRow = {
   id: string; sheet_row: number; row_key: string; text: string; ctx: string;
   office_code: string; accom: number; note: string | null;
@@ -37,8 +38,8 @@ export async function buildCheck(year: number, month: number) {
                             FROM report_periods WHERE year = $1 AND month = $2`, [year, month]);
   const [lastRun] = await q(`SELECT finished_at, cag_files, unparsed_files FROM sync_runs
                              WHERE kind = 'drive' AND status = 'ok' ORDER BY id DESC LIMIT 1`);
-  const indRows = await q<{ code: string; name: string }>(
-    `SELECT code, coalesce(folder_name, tabulation_text, code) AS name FROM indicators
+  const indRows = await q<{ code: string; name: string; folder_id: string | null }>(
+    `SELECT code, drive_folder_id AS folder_id, coalesce(folder_name, tabulation_text, code) AS name FROM indicators
      WHERE is_active ORDER BY prefix, num`);
   const inds = indRows.map(i => ({ ...i, t: tok(i.name) }));
   const base = { period: period || null, lastRun: lastRun || null, indicators: indRows };
