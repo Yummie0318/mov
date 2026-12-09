@@ -85,11 +85,22 @@ export default function TabulationPage() {
   });
   const running = sync?.running ?? null;
 
+  // Codes that have at least one record (target, accomplish or MOV file) in any month
+  // for the selected office. Indicators without any record are not shown in the table.
+  const withData = useMemo(() => {
+    const s = new Set<string>();
+    for (const [key, c] of Object.entries(data?.cells || {})) {
+      const [code, off] = key.split('|');
+      if (off === office && (c.target != null || c.accomplish != null || c.movs.length)) s.add(code);
+    }
+    return s;
+  }, [data, office]);
+
   // With a search typed the whole list is searched (every program); otherwise the chosen program is shown.
   const words = useMemo(() => search.trim().toLowerCase().split(/\s+/).filter(Boolean), [search]);
-  const rows = useMemo(() => ((data?.indicators || []) as Ind[]).filter(i => words.length
+  const rows = useMemo(() => ((data?.indicators || []) as Ind[]).filter(i => withData.has(i.code) && (words.length
     ? words.every(w => `${i.code} ${i.name}`.toLowerCase().includes(w))
-    : i.program_id === program), [data, program, words]);
+    : i.program_id === program)), [data, program, words, withData]);
   const programName = (id: number) => data?.programs.find(p => p.id === id)?.name || '';
   const thisMonth = year === new Date().getFullYear() ? new Date().getMonth() : -1;
   const officeLabel = OFFICE_TABS.find(t => t.code === office)?.label || office;
@@ -180,7 +191,7 @@ export default function TabulationPage() {
                 <td className={TD + ' bg-subtle text-center font-semibold'} title={ta.continuing ? 'Same figure every month: counted once' : undefined}>{f(ta.value)}{ta.continuing ? ' ↻' : ''}</td>
                 <td className={TD + ' bg-subtle text-center font-semibold'}>{files || ''}</td>
               </tr>; })}</tbody>
-          </table> : <p className="px-6 py-14 text-center text-[13px] text-mute">{words.length ? <>No indicator matches “{search}”.</> : 'No indicator folders found for this program. Run the n8n “MOV Drive Indexer”.'}</p>}
+          </table> : <p className="px-6 py-14 text-center text-[13px] text-mute">{words.length ? <>No indicator matches “{search}”.</> : `No records for this program in ${year}.`}</p>}
         </div>
 
         <div className="mt-2 flex shrink-0 flex-wrap gap-x-4 gap-y-1 px-1 text-[11px] text-mute">
